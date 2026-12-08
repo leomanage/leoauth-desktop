@@ -1,0 +1,2 @@
+D:\Github\leoauth-desktop\_Hello\hello_there\bin\Release\net10.0-windows10.0.26100.0\win-x64\publish\hello_there.pdb
+D:\Github\leoauth-desktop\_Hello\hello_there\bin\Release\net10.0-windows10.0.26100.0\win-x64\publish\hello_there.exe

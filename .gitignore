@@ -1,0 +1,21 @@
+# Ignore env files,
+*.env
+
+# Ignore conf files.
+*.conf
+
+# Ignore IDE-specific files
+.vscode/
+.idea/
+
+# Ignore test file.
+test.py
+
+# Ignore pycache folders.
+__pycache__/
+
+# Ignore virtual environment
+venv/
+
+# Ingore the exe due to size.
+hello_there.exe
