@@ -17,5 +17,26 @@ __pycache__/
 # Ignore virtual environment
 venv/
 
-# Ingore the exe due to size.
-hello_there.exe
+# Ignore any executables.
+*.exe
+
+# Ignore all build artifacts but preserve the directory.
+/build/*
+!/build/.gitkeep
+
+# .NET build artifacts
+**/bin/
+**/obj/
+
+# .NET user-specific configuration
+*.csproj.user
+
+# Debugging symbols
+*.pdb
+
+# Compiled executables
+*.exe
+
+# Preserve the published directory
+/_Hello/hello_there/published/*
+!/_Hello/hello_there/published/.gitkeep

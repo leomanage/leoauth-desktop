@@ -1,6 +1,7 @@
-from win32 import win32crypt
-import winreg, keyring, re, leoauth
 from _Functions._Resources import list_resources
+import winreg, keyring, re, leoauth
+from _Functions import initialise
+from win32 import win32crypt
 
 def add_resource_to_registry_func (title: str, secret: str) -> (dict):
     """
@@ -53,20 +54,20 @@ def add_resource_to_registry_func (title: str, secret: str) -> (dict):
             # Return an error.
             return {'Status': 'Error', 'Message': 'Secret is not in a legal format.'}
 
-        # Grab the resource key from the credential manager.
-        foundResourceKey = keyring.get_password("LeoAuth-R", "LeoAuth")
-
-        # Check if the resource key was not found.
-        if (not foundResourceKey):
-
-            # Return an error.
-            return {'Status': 'Error', 'Message': 'Sorry, an error occurred. Error Code: 123456'}
-
+        # Grab the resource key or create one.
+        found_resource_key = keyring.get_password("LeoAuth-R", "LeoAuth")
+        if (not found_resource_key):
+            if (not initialise.create_resource_key_func()):
+                return {'Status': 'Error', 'Message': 'Sorry, an error occurred. Error Code: 123456'}
+            found_resource_key = keyring.get_password("LeoAuth-R", "LeoAuth")
+            if (not found_resource_key):
+                return {'Status': 'Error', 'Message': 'Sorry, an error occurred. Error Code: 123456'}
+            
         # Encode the resource secret.
         encodedResourceSecret = secret.encode()
 
         # Protect the resource secret with DPAPI using DUID as optional entropy.
-        protectedResourceSecret = win32crypt.CryptProtectData(encodedResourceSecret, None, foundResourceKey.encode(), None, None, 0)
+        protectedResourceSecret = win32crypt.CryptProtectData(encodedResourceSecret, None, found_resource_key.encode(), None, None, 0)
 
         # Open the registry with the write path to set for write.
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\LeoManage\LeoAuth\Resources") as key:
@@ -79,6 +80,6 @@ def add_resource_to_registry_func (title: str, secret: str) -> (dict):
 
     # Check if an exception occurs.
     except Exception:
-        
+
         # Return an error.
         return {'Status': 'Error', 'Message': 'Sorry, an error occurred. Error Code: 123456'}

@@ -1,11 +1,11 @@
-from PySide6.QtWidgets import QApplication, QMainWindow, QVBoxLayout, QPushButton, QWidget, QLineEdit, QFileDialog, QDialog, QLabel, QMessageBox, QInputDialog, QComboBox, QProgressBar
-from PySide6.QtGui import QAction, QIcon
-from PySide6.QtCore import Qt, QTimer
-import sys, webbrowser, os, re, time
-from _Functions._Resources import add_resource_to_registry, list_resources
+from PySide6.QtWidgets import QApplication, QMainWindow, QVBoxLayout, QPushButton, QWidget, QLineEdit, QDialog, QLabel, QMessageBox, QComboBox, QProgressBar
+from _Functions._Resources import add_resource_to_registry, list_resources, delete_resource_from_registry
 from _Functions._Password import create_password
-from _Functions._Resources import delete_resource_from_registry
-from _Functions import initialise_app
+from PySide6.QtGui import QAction, QIcon
+import sys, webbrowser, os, time, ctypes
+from PySide6.QtCore import Qt, QTimer
+from _Functions import initialise
+from ctypes import wintypes
 
 class MainWindow(QMainWindow):
 
@@ -13,7 +13,7 @@ class MainWindow(QMainWindow):
         super().__init__()
 
         # Set static information.
-        self.APP_VERSION = '0.1.0'
+        self.APP_VERSION = '1.0.1'
 
         # Create the main window.
         self.create_main_window()
@@ -25,10 +25,13 @@ class MainWindow(QMainWindow):
 
         # Create the main window.
         self.setWindowTitle("LeoAuth")
-        self.setWindowIcon(QIcon(self.resource_path('MIcon.png'))) # TEMP
+        self.setWindowIcon(QIcon(self.resource_path_func('_Assets/Icon.png')))
         self.setWindowFlags(Qt.Window | Qt.MSWindowsFixedSizeDialogHint)
         self.setMinimumWidth(300)
         layout = QVBoxLayout()
+        self.app_timeout_time = 0
+        self.app_first_launch_status = True
+        self.hello_there_status = False
 
         # Menu bar.
         menu_bar = self.menuBar()
@@ -61,8 +64,7 @@ class MainWindow(QMainWindow):
         self.main_resource_selector.currentTextChanged.connect(self.generate_password_func)
         self.resource_timeout_timer = QTimer(self)
         self.resource_timeout_timer.setSingleShot(True)
-        self.resource_timeout_timer.timeout.connect(lambda: self.main_resource_selector.setCurrentIndex(0))
-        self.main_resource_selector.currentIndexChanged.connect(self.start_timeout_func)
+        self.resource_timeout_timer.timeout.connect(self.reset_after_timeout_func)
         self.main_resource_selector.setToolTip('Select a resource.')
         layout.addWidget(self.main_resource_selector)
 
@@ -82,7 +84,7 @@ class MainWindow(QMainWindow):
         self.password_countdown.setFormat('%v seconds remaining')
         self.password_countdown.setAlignment(Qt.AlignCenter)
         self.password_timer = QTimer(self)
-        self.password_timer.timeout.connect(self.updateCountdownFunc)
+        self.password_timer.timeout.connect(self.update_countdown_func)
         layout.addWidget(self.password_countdown)
 
         # Set the window widget.
@@ -94,7 +96,18 @@ class MainWindow(QMainWindow):
         self.refresh_resource_list_func()
 
         # Initialise the application.
-        print(initialise_app.initialise_app_func(app_version=self.APP_VERSION))
+        app_initialisation_status = initialise.check_app_initialisation_func()
+        if (not app_initialisation_status):
+            self.show_message_func(message_type='Error', message_content='LeoAuth was not correctly installed. Please re-install it.')
+            sys.exit()
+        if(initialise.check_hello_there_func()):
+            self.hello_there_status = True
+        timeout_time = initialise.check_timeout_func()
+        if (timeout_time):
+            self.app_timeout_time = timeout_time
+        else:
+            self.app_timeout_time = 0
+        self.app_timed_out_status = False
 
     def add_resource_func (self) -> (None):
         """
@@ -118,8 +131,11 @@ class MainWindow(QMainWindow):
                 self.show_message_func(message_type='Error', message_content=add_resource_to_registry_response["Message"])
                 return
 
-            # Refresh the resources.
-            self.refresh_resource_list_func()
+            # Check if the resource was added.
+            elif(add_resource_to_registry_response["Status"] == 'Success'):
+                self.show_message_func(message_type='General', message_content=f'{title} was added successfully.')
+                self.refresh_resource_list_func()
+                return
 
     def add_resource_dialog (self) -> (tuple | None):
         """
@@ -133,7 +149,7 @@ class MainWindow(QMainWindow):
         dialog_window = QDialog()
         dialog_window_layout = QVBoxLayout()
         dialog_window.setWindowTitle('Add a Secret')
-        dialog_window.setWindowIcon(QIcon(self.resource_path('MIcon.png'))) # TEMP
+        dialog_window.setWindowIcon(QIcon(self.resource_path_func('_Assets/Icon.png')))
 
         # Title label.
         title_label = QLabel()
@@ -209,7 +225,7 @@ class MainWindow(QMainWindow):
         dialog_window = QDialog()
         dialog_window_layout = QVBoxLayout()
         dialog_window.setWindowTitle('Add a Secret')
-        dialog_window.setWindowIcon(QIcon(self.resource_path('MIcon.png'))) # TEMP
+        dialog_window.setWindowIcon(QIcon(self.resource_path_func('_Assets/Icon.png')))
 
         # Set title label.
         resource_label = QLabel()
@@ -246,14 +262,15 @@ class MainWindow(QMainWindow):
             return resource_title.currentText()
         return None
 
-    def generate_password_func (self):
+    def generate_password_func (self, resource_text=None):
         """
         This function is meant to generate the password.
         """
 
-        # Clear the values.
+        # Reset the values.
         self.password_timer.stop()
         self.password_countdown.setValue(0)
+        self.password_countdown.setFormat('%v seconds remaining')
         self.main_password_input.clear()
 
         # Grab the current resource name.
@@ -263,35 +280,46 @@ class MainWindow(QMainWindow):
         if (resource_name == 'Select a Resource' or not resource_name):
             return
 
-        # Check if windows hello is required.
-        windows_hello_lock = True
-        if (windows_hello_lock):
-            if (self.windows_hello_func()):
+        # Check if Windows Hello authentication is required.
+        if (self.hello_there_status and (self.app_first_launch_status or self.app_timed_out_status)):
 
-                # Generate the password.
-                create_password_response = create_password.create_password_func(resource_name=resource_name)
+            # Request Windows Hello authentication.
+            if (not self.call_windows_hello_func()):
 
-                # Check if an error occurred.
-                if (create_password_response["Status"]=='Error'):
-                    self.show_message_func(message_type='Error', message_content=create_password_response["Message"])
-                    return
+                # Reset the resource selector.
+                self.main_resource_selector.setCurrentIndex(0)
+                return
 
-                # Grab the password information.
-                generated_password = create_password_response["Password"]
-                seconds_till_expiry = create_password_response["Expiry"]
+            # Reset the authentication statuses.
+            self.app_first_launch_status = False
+            self.app_timed_out_status = False
 
-                # Show the password.
-                self.main_password_input.setText(generated_password)
+        # Start the timeout timer if the resource selection changed.
+        if (resource_text is not None):
+            self.start_timeout_func()
 
-                # Set the countdown.
-                self.password_expiry_time = int(time.time()) + seconds_till_expiry
-                self.password_countdown.setRange(0, seconds_till_expiry)
-                self.password_countdown.setValue(seconds_till_expiry)
-                self.password_timer.start(100)
-            else:
-                self.password_countdown.setValue(0)
+        # Generate the password.
+        create_password_response = create_password.create_password_func(resource_name=resource_name)
 
-    def updateCountdownFunc (self):
+        # Check if an error occurred.
+        if (create_password_response["Status"]=='Error'):
+            self.show_message_func(message_type='Error', message_content=create_password_response["Message"])
+            return
+
+        # Grab the password information.
+        generated_password = create_password_response["Password"]
+        seconds_till_expiry = create_password_response["Expiry"]
+
+        # Show the password.
+        self.main_password_input.setText(generated_password)
+
+        # Set the countdown.
+        self.password_expiry_time = int(time.time()) + seconds_till_expiry
+        self.password_countdown.setRange(0, seconds_till_expiry)
+        self.password_countdown.setValue(seconds_till_expiry)
+        self.password_timer.start(100)
+
+    def update_countdown_func (self):
 
         # Calculate the remaining seconds.
         remaining_time = self.password_expiry_time - int(time.time())
@@ -301,6 +329,16 @@ class MainWindow(QMainWindow):
             self.password_timer.stop()
             self.generate_password_func()
             return
+
+        # Set the countdown format.
+        if (remaining_time > 86400):
+            self.password_countdown.setFormat(f'{remaining_time / 86400:.2f} days remaining')
+        elif (remaining_time > 3600):
+            self.password_countdown.setFormat(f'{remaining_time / 3600:.2f} hours remaining')
+        elif (remaining_time > 60):
+            self.password_countdown.setFormat(f'{remaining_time / 60:.2f} minutes remaining')
+        else:
+            self.password_countdown.setFormat('%v seconds remaining')
 
         # Update the countdown bar.
         self.password_countdown.setValue(remaining_time)
@@ -349,75 +387,69 @@ class MainWindow(QMainWindow):
 
     def start_timeout_func (self):
         """
-        This function is meant to start the timout timer.
+        This function is meant to start the timeout timer.
         """
 
         # Stop the existing timer.
         self.resource_timeout_timer.stop()
 
-        # Grab the configured timeout.
-        timeout = initialise_app.check_timeout_func()
-
-        # Check if timeout is enabled and a resource is selected.
-        if (initialise_app is not None and self.main_resource_selector.currentIndex() != 0):
+        # Check if timeout is enabled.
+        if (self.app_timeout_time and self.main_resource_selector.currentIndex() > 0):
 
             # Start the timer in milliseconds.
-            self.resource_timeout_timer.start(timeout * 60 * 1000)
+            self.resource_timeout_timer.start(self.app_timeout_time * 60 * 1000)
+
+    def reset_after_timeout_func (self):
+        """
+        This function is meant to reset the app after timeout.
+        """
+
+        # Set the timeout status.
+        self.app_timed_out_status = True
+
+        # Reset the resource selector.
+        self.main_resource_selector.setCurrentIndex(0)
 
     def about_leoauth_dialog (self):
         """
-        This function is meant to create the dialog box for the about leo auth button.
+        This function is meant to create the dialog box for the about LeoAuth button.
         """
 
         # Create the message box.
-        aboutMSGBox = QDialog()
+        dialog_window = QDialog(self)
+        dialog_window_layout = QVBoxLayout()
+        dialog_window.setWindowTitle('About LeoAuth')
+        dialog_window.setMinimumWidth(200)
+        dialog_window.setWindowIcon(QIcon(self.resource_path_func('_Assets/Icon.png')))
 
-        # Set the layout of the message box.
-        aboutMSGBoxLayout = QVBoxLayout()
+        # About content.
+        about_content = QLabel()
+        about_content.setText(
+            f'<h2>LeoAuth</h2>'
+            f'<p>Version {self.APP_VERSION}</p>'
+            '<p>Developed and maintained by <b>LeoManage</b>.</p>'
+            '<p>Copyright &copy; 2026 LeoManage.</p>'
+            '<p>All rights reserved.</p>'
+        )
+        about_content.setWordWrap(True)
+        about_content.setAlignment(Qt.AlignCenter)
+        dialog_window_layout.addWidget(about_content)
 
-        # Set the dialog window title.
-        aboutMSGBox.setWindowTitle('About LeoAuth')
+        # LeoManage site.
+        leomanage_button = QPushButton('LeoManage.com')
+        leomanage_button.clicked.connect(lambda: webbrowser.open('https://leomanage.com'))
+        dialog_window_layout.addWidget(leomanage_button)
 
-        # Set the window icon.
-        aboutMSGBox.setWindowIcon(QIcon(self.resource_path('MIcon.png')))
+        # Okay button.
+        okay_button = QPushButton('Okay')
+        okay_button.clicked.connect(lambda: dialog_window.close())
+        dialog_window_layout.addWidget(okay_button)
 
-        # Set first line of text.
-        aboutMSGBoxText = QLabel()
+        # Set layout.
+        dialog_window.setLayout(dialog_window_layout)
+        dialog_window.exec()
 
-        # Set the text.
-        aboutMSGBoxText.setText(f'<p>LeoAuth V.{self.APP_VERSION}</p>')
-
-        # Align all the text to the center.
-        aboutMSGBoxText.setAlignment(Qt.AlignCenter)
-
-        # Add the first line of text to the message box.
-        aboutMSGBoxLayout.addWidget(aboutMSGBoxText)
-
-        # Create leomanage button.
-        leomanageButton = QPushButton('LeoManage.com')
-
-        # If the user clicks on the leomanage button, show them my site!
-        leomanageButton.clicked.connect(lambda: webbrowser.open('https://leomanage.com'))
-
-        # Set the leomanage button to the layout.
-        aboutMSGBoxLayout.addWidget(leomanageButton)
-
-        # Create an okay button.
-        okayMSGBoxButton = QPushButton('Okay')
-
-        # If the user selects okay, close the message box.
-        okayMSGBoxButton.clicked.connect(lambda: aboutMSGBox.close())
-
-        # Set the okay message box button to the layout.
-        aboutMSGBoxLayout.addWidget(okayMSGBoxButton)
-
-        # Set the chosen layout to the about message box.
-        aboutMSGBox.setLayout(aboutMSGBoxLayout)
-
-        # Execute the message box.
-        aboutMSGBox.exec()
-
-    def windows_hello_func (self) -> (bool):
+    def call_windows_hello_func (self) -> (bool):
         """
         This function is meant to call Windows Hello.
 
@@ -429,18 +461,13 @@ class MainWindow(QMainWindow):
 
         try:
 
-            # Grab the executable path.
-            executablePath = self.resource_path(r"_Hello\hello_there.exe")
-
-            # Request Windows Hello authentication.
-            result = subprocess.run([executablePath])
-
-            # Return the authentication status.
+            # Call hello there and return the status.
+            executable_path = self.resource_path_func(r"_Hello\hello_there.exe")
+            result = subprocess.run([executable_path])
             return result.returncode == 0
 
+        # Check if an error occurred.
         except OSError:
-
-            # Return False.
             return False
 
     def show_message_func (self, message_type: str, message_content: str) -> (bool | None):
@@ -457,100 +484,153 @@ class MainWindow(QMainWindow):
         :rtype: bool, None
         """
 
-        # Create a message box.
-        messageWindow = QMessageBox()
-
-        # Check if the message type is an error.
+        # Create a message box and set the type.
+        message_window = QMessageBox()
         if (message_type == 'Error'):
-            
-            # Set the type message type as an critical.
-            messageWindow.setIcon(QMessageBox.Critical)
-
-            # Set the window title.
-            messageWindow.setWindowTitle("Error")
-
-            # Add an okay button.
-            messageWindow.setStandardButtons(QMessageBox.Ok)
-
-        # Else check if the message type is general.
+            message_window.setIcon(QMessageBox.Critical)
+            message_window.setWindowTitle("Error")
+            message_window.setStandardButtons(QMessageBox.Ok)
         elif (message_type == 'General'):
-
-            # Set the type message type as an information.
-            messageWindow.setIcon(QMessageBox.Information)
-
-            # Set the window title.
-            messageWindow.setWindowTitle("Notice")
-
-            # Add an okay button.
-            messageWindow.setStandardButtons(QMessageBox.Ok)
-
-        # Else check if the message type is question.
+            message_window.setIcon(QMessageBox.Information)
+            message_window.setWindowTitle("Notice")
+            message_window.setStandardButtons(QMessageBox.Ok)
         else:
+            message_window.setIcon(QMessageBox.Question)
+            message_window.setWindowTitle('Question')
+            message_window.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+        message_window.setWindowIcon(QIcon(self.resource_path_func('_Assets/Icon.png')))
+        message_window.setText(message_content)
 
-            # Set the type message type as a question.
-            messageWindow.setIcon(QMessageBox.Question)
-
-            # Set window title.
-            messageWindow.setWindowTitle('Question')
-
-            # Create a yes and no buttons.
-            messageWindow.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
-
-        # Set the window icon.
-        messageWindow.setWindowIcon(QIcon(self.resource_path('MIcon.png')))
-
-        # Set the content of the message box.
-        messageWindow.setText(message_content)
-
-        # Check if the message type is not a question.
+        # Return a bool or None depending on the type.
         if (message_type == 'Error' or message_type == 'General'):
-                
-            # Execute the error message.
-            messageWindow.exec()
-
-            # Return None.
+            message_window.exec()
             return None
-
-        # Else, it is a question.
         else:
-
-            # Execute the message box.
-            result = messageWindow.exec()
-
-            # Check which button was clicked
+            result = message_window.exec()
             if result == QMessageBox.Yes:
-                
-                # Return True.
                 return True
-            
-            # Return False.
             return False
 
-    def resource_path (self, relativePath):
-        """ This function is meant to get the absolute path to the needed resource."""
-        try:
-            # This is used to correctly locate files packaged with the executable.
-            basePath = sys._MEIPASS
+    def resource_path_func (self, relative_path):
+        """ This function is meant to get the absolute path to the needed resource. """
 
-        # If not running as a PyInstaller bundled executable
-        except Exception:
+        # Grab the base path of the application.
+        base_path = os.path.dirname(os.path.abspath(__file__))
 
-            # fallback to the current directory as the base path.
-            basePath = os.path.abspath(".")
-
-        # Combine the base path with the relative path to get the absolute path to the resource.
-        return os.path.join(basePath, relativePath)
+        # Combine the base path with the relative path.
+        return os.path.join(base_path, relative_path)
 
 if __name__ == "__main__":
+    
+    # Create the argument parser.
+    import argparse
+    parser = argparse.ArgumentParser(description="LeoAuth CLI")
 
-    # Create an instance of QApplication.
-    app = QApplication(sys.argv)
+    # Define the available commands.
+    commands = parser.add_mutually_exclusive_group()
 
-    # Create an instance of the MainWindow.
-    main_window = MainWindow()
+    commands.add_argument("--add", action="store_true")
+    commands.add_argument("--remove", action="store_true")
+    commands.add_argument("--list", action="store_true")
+    commands.add_argument("--info", action="store_true")
+    commands.add_argument("--timeout", type=int, choices=range(0, 61), metavar="MINUTES")
+    commands.add_argument("--hello", choices=["on", "off"])
 
-    # Show the main window.
-    main_window.show()
+    # Define the additional arguments.
+    parser.add_argument("--title", type=str)
+    parser.add_argument("--secret", type=str)
 
-    # Execute the application’s event loop.
-    sys.exit(app.exec())
+    # Parse the provided arguments.
+    args = parser.parse_args()
+
+    # Check whether arguments were provided.
+    if (len(sys.argv) > 1):
+
+        # Add a resource.
+        if (args.add):
+            if (not args.title or not args.secret):
+                parser.error("--add requires --title and --secret")
+            from _Functions._Resources import add_resource_to_registry
+            print(add_resource_to_registry.add_resource_to_registry_func(title=args.title, secret=args.secret))
+
+        # Remove a resource.
+        elif (args.remove):
+            if (not args.title):
+                parser.error("--remove requires --title")
+            from _Functions._Resources import delete_resource_from_registry
+            print(delete_resource_from_registry.delete_resource_from_registry_func(title=args.title))
+
+        # List the resources.
+        elif (args.list):
+            from _Functions._Resources import list_resources
+            print({'Status': 'Success', 'Resources': list_resources.list_resources_func()})
+            
+        # Display application information.
+        elif (args.info):
+            from _Functions import initialise
+            print(initialise.grab_app_information_func())
+
+        # Configure the timeout.
+        elif (args.timeout is not None):
+            from _Functions import initialise
+            print(initialise.set_timeout_func(time_out=args.timeout))
+
+        # Configure Windows Hello.
+        elif (args.hello is not None):
+            from _Functions import initialise
+            print(initialise.set_hello_there_func(args.hello))
+
+        else:
+            parser.error("No valid command provided.")
+
+        # Exit the application.
+        sys.exit(0)
+
+    # Prevent multiple instances of LeoAuth.
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    kernel32.CreateMutexW.argtypes = [
+        wintypes.LPVOID,
+        wintypes.BOOL,
+        wintypes.LPCWSTR
+    ]
+    kernel32.CreateMutexW.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    mutex = kernel32.CreateMutexW(
+        None,
+        False,
+        "Local\\LeoManage.LeoAuth"
+    )
+
+    # Grab the mutex creation status.
+    mutex_status = ctypes.get_last_error()
+
+    # Check if the mutex could not be created.
+    if (not mutex):
+        raise ctypes.WinError(mutex_status)
+
+    # Check if LeoAuth is already running.
+    if (mutex_status == 183):
+        kernel32.CloseHandle(mutex)
+        sys.exit(0)
+
+    try:
+
+        # Create an instance of QApplication.
+        app = QApplication(sys.argv)
+
+        # Create an instance of the MainWindow.
+        main_window = MainWindow()
+
+        # Show the main window.
+        main_window.show()
+
+        # Execute the application's event loop.
+        sys.exit(app.exec())
+
+    finally:
+
+        # Release the mutex.
+        kernel32.CloseHandle(mutex)
