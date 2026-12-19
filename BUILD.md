@@ -163,19 +163,19 @@ When preparing a new release, ensure that the application version is updated con
 ### main.py
 
 ```python
-self.APP_VERSION = '1.0.0'
+self.APP_VERSION = 'X.X.X'
 ```
 
 ### installer/install.bat
 
 ```bat
-set "APP_VERSION=1.0.0"
+set "APP_VERSION=X.X.X"
 ```
 
 ### installer/installer.nsi
 
 ```nsis
-!define APP_VERSION "1.0.0"
+!define APP_VERSION "X.X.X"
 ```
 
 All version declarations must match before compiling the application and generating the installer.

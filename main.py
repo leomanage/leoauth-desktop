@@ -1,4 +1,4 @@
-from PySide6.QtWidgets import QApplication, QMainWindow, QVBoxLayout, QPushButton, QWidget, QLineEdit, QDialog, QLabel, QMessageBox, QComboBox, QProgressBar
+from PySide6.QtWidgets import QApplication, QMainWindow, QVBoxLayout, QPushButton, QWidget, QLineEdit, QDialog, QLabel, QMessageBox, QComboBox, QProgressBar, QToolButton, QHBoxLayout
 from _Functions._Resources import add_resource_to_registry, list_resources, delete_resource_from_registry
 from _Functions._Password import create_password
 from PySide6.QtGui import QAction, QIcon
@@ -13,7 +13,7 @@ class MainWindow(QMainWindow):
         super().__init__()
 
         # Set static information.
-        self.APP_VERSION = '1.0.1'
+        self.APP_VERSION = '2.0.0'
 
         # Create the main window.
         self.create_main_window()
@@ -120,11 +120,11 @@ class MainWindow(QMainWindow):
         # Check if info was returned.
         if (ask_for_resource_response):
 
-            # Grab the title and secret.
-            title, secret = ask_for_resource_response
+            # Grab the resource information.
+            issuer, name, secret, totp_algorithm, totp_digits, totp_period = ask_for_resource_response
 
             # Add the resource.
-            add_resource_to_registry_response = add_resource_to_registry.add_resource_to_registry_func(title=title, secret=secret)
+            add_resource_to_registry_response = add_resource_to_registry.add_resource_to_registry_func(issuer=issuer, name=name, secret=secret, totp_algorithm=totp_algorithm, totp_digits=totp_digits, totp_period=totp_period)
 
             # Check if an error occurred.
             if (add_resource_to_registry_response["Status"] == 'Error'):
@@ -133,7 +133,7 @@ class MainWindow(QMainWindow):
 
             # Check if the resource was added.
             elif(add_resource_to_registry_response["Status"] == 'Success'):
-                self.show_message_func(message_type='General', message_content=f'{title} was added successfully.')
+                self.show_message_func(message_type='General', message_content='Resource was added successfully.')
                 self.refresh_resource_list_func()
                 return
 
@@ -151,27 +151,108 @@ class MainWindow(QMainWindow):
         dialog_window.setWindowTitle('Add a Secret')
         dialog_window.setWindowIcon(QIcon(self.resource_path_func('_Assets/Icon.png')))
 
-        # Title label.
-        title_label = QLabel()
-        title_label.setText('Title:')
-        title_label.setAlignment(Qt.AlignCenter)
-        dialog_window_layout.addWidget(title_label)
+        # Issuer label.
+        issuer_label = QLabel()
+        issuer_label.setText('Issuer:')
+        dialog_window_layout.addWidget(issuer_label)
 
-        # Title input.
-        resource_title_input = QLineEdit()
-        resource_title_input.setPlaceholderText('Name...')
-        dialog_window_layout.addWidget(resource_title_input)
+        # Issuer input.
+        resource_issuer_input = QLineEdit()
+        resource_issuer_input.setPlaceholderText('Issuer (Optional)...')
+        dialog_window_layout.addWidget(resource_issuer_input)
+
+        # Name label.
+        name_label = QLabel()
+        name_label.setText('Name:')
+        dialog_window_layout.addWidget(name_label)
+
+        # Name input.
+        resource_name_input = QLineEdit()
+        resource_name_input.setPlaceholderText('Name (Required)...')
+        dialog_window_layout.addWidget(resource_name_input)
 
         # Secret label.
         secret_label = QLabel()
         secret_label.setText('Secret:')
-        secret_label.setAlignment(Qt.AlignCenter)
         dialog_window_layout.addWidget(secret_label)
 
         # Secret input.
         secret_input = QLineEdit()
-        secret_input.setPlaceholderText('Secret...')
+        secret_input.setPlaceholderText('Secret (Required)...')
         dialog_window_layout.addWidget(secret_input)
+
+        # Advanced button.
+        advanced_button = QToolButton()
+        advanced_button.setText('Advanced (TOTP)')
+        advanced_button.setCheckable(True)
+        advanced_button.setChecked(False)
+        advanced_button.setArrowType(Qt.ArrowType.RightArrow)
+        advanced_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+
+        # Advanced information label.
+        advanced_info_label = QLabel()
+        advanced_info_label.setText('ⓘ')
+        advanced_info_label.setToolTip('These settings apply only to standard TOTP secrets. LeoAuth secrets already contain the required parameters and do not require manual configuration.')
+        advanced_info_label.setCursor(Qt.CursorShape.WhatsThisCursor)
+
+        # Advanced button layout.
+        advanced_button_layout = QHBoxLayout()
+        advanced_button_layout.addWidget(advanced_button)
+        advanced_button_layout.addWidget(advanced_info_label)
+        advanced_button_layout.addStretch()
+        dialog_window_layout.addLayout(advanced_button_layout)
+
+        # Advanced widget.
+        advanced_widget = QWidget()
+        advanced_widget_layout = QVBoxLayout()
+        advanced_widget_layout.setContentsMargins(0, 0, 0, 0)
+        advanced_widget.setVisible(False)
+
+        # Algorithm label.
+        algorithm_label = QLabel()
+        algorithm_label.setText('Algorithm:')
+        advanced_widget_layout.addWidget(algorithm_label)
+
+        # Algorithm input.
+        algorithm_input = QComboBox()
+        algorithm_input.addItems(['SHA1', 'SHA256', 'SHA512'])
+        algorithm_input.setCurrentText('SHA1')
+        advanced_widget_layout.addWidget(algorithm_input)
+
+        # Digits label.
+        digits_label = QLabel()
+        digits_label.setText('Digits:')
+        advanced_widget_layout.addWidget(digits_label)
+
+        # Digits input.
+        digits_input = QComboBox()
+        digits_input.addItems(['6', '8'])
+        digits_input.setCurrentText('6')
+        advanced_widget_layout.addWidget(digits_input)
+
+        # Interval label.
+        interval_label = QLabel()
+        interval_label.setText('Interval:')
+        advanced_widget_layout.addWidget(interval_label)
+
+        # Interval input.
+        interval_input = QComboBox()
+        interval_input.addItems(['15', '30', '60'])
+        interval_input.setCurrentText('30')
+        advanced_widget_layout.addWidget(interval_input)
+
+        # Set advanced layout.
+        advanced_widget.setLayout(advanced_widget_layout)
+        dialog_window_layout.addWidget(advanced_widget)
+
+        # Toggle the advanced section.
+        def toggle_advanced_func (checked: bool) -> (None):
+            advanced_widget.setVisible(checked)
+            advanced_button.setArrowType(Qt.ArrowType.DownArrow if (checked) else Qt.ArrowType.RightArrow)
+            dialog_window.adjustSize()
+
+        # Connect the advanced button.
+        advanced_button.toggled.connect(toggle_advanced_func)
 
         # Save button.
         save_button = QPushButton()
@@ -184,7 +265,8 @@ class MainWindow(QMainWindow):
 
         # Return the user choice.
         if (dialog_window.exec() == QDialog.DialogCode.Accepted):
-            return (resource_title_input.text(), secret_input.text())
+            return (resource_issuer_input.text().strip(), resource_name_input.text().strip(), secret_input.text().strip(), algorithm_input.currentText(), int(digits_input.currentText()), int(interval_input.currentText()))
+            pass
         return None
 
     def delete_resource_func (self) -> (None):
@@ -224,7 +306,7 @@ class MainWindow(QMainWindow):
         # Create the message box.
         dialog_window = QDialog()
         dialog_window_layout = QVBoxLayout()
-        dialog_window.setWindowTitle('Add a Secret')
+        dialog_window.setWindowTitle('Delete a Resource')
         dialog_window.setWindowIcon(QIcon(self.resource_path_func('_Assets/Icon.png')))
 
         # Set title label.
@@ -538,7 +620,12 @@ if __name__ == "__main__":
 
     # Define the additional arguments.
     parser.add_argument("--title", type=str)
+    parser.add_argument("--name", type=str)
+    parser.add_argument("--issuer", type=str)
     parser.add_argument("--secret", type=str)
+    parser.add_argument("--algorithm", type=str)
+    parser.add_argument("--digits", type=int)
+    parser.add_argument("--period", type=int)
 
     # Parse the provided arguments.
     args = parser.parse_args()
@@ -548,10 +635,10 @@ if __name__ == "__main__":
 
         # Add a resource.
         if (args.add):
-            if (not args.title or not args.secret):
-                parser.error("--add requires --title and --secret")
+            if (not args.name or not args.secret):
+                parser.error("--add requires --name and --secret")
             from _Functions._Resources import add_resource_to_registry
-            print(add_resource_to_registry.add_resource_to_registry_func(title=args.title, secret=args.secret))
+            print(add_resource_to_registry.add_resource_to_registry_func(issuer=args.issuer, name=args.name, secret=args.secret, totp_algorithm=args.algorithm, totp_digits=args.digits, totp_period=args.period))
 
         # Remove a resource.
         elif (args.remove):

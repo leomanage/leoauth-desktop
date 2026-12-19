@@ -10,7 +10,7 @@ REM Define the LeoAuth registry paths.
 set "REG_PATH=HKLM\SOFTWARE\LeoManage\LeoAuth"
 
 REM Define the application version.
-set "APP_VERSION=1.0.1"
+set "APP_VERSION=2.0.0"
 
 REM Generate the current timestamp in ISO 8601 format.
 for /f "delims=" %%i in ('powershell -NoProfile -Command "Get-Date -Format yyyy-MM-ddTHH:mm:ss.ffffff"') do set "SETUP_TIMESTAMP=%%i"

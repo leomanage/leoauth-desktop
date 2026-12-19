@@ -27,13 +27,13 @@ def grab_resource_secret_func (resource_name: str) -> (dict):
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\LeoManage\LeoAuth\Resources") as key:
 
             # Grab the data value.
-            raw_resource_secret, _ = winreg.QueryValueEx(key, resource_name)
+            raw_resource_data, _ = winreg.QueryValueEx(key, resource_name)
 
-        # Unprotect the resource secret with DPAPI as entropy.
-        unprotected_resource_secret = win32crypt.CryptUnprotectData(raw_resource_secret, found_raw_resource_key.encode('utf-8'), None, None, 0)[1]
+        # Unprotect the resource data with DPAPI as entropy.
+        unprotected_resource_data = win32crypt.CryptUnprotectData(raw_resource_data, found_raw_resource_key.encode('utf-8'), None, None, 0)[1]
 
         # Return a success message.
-        return {'Status': 'Success', 'Secret': unprotected_resource_secret.decode()}
+        return {'Status': 'Success', 'Data': unprotected_resource_data.decode()}
 
     # Check if an exception occurred.
     except Exception:

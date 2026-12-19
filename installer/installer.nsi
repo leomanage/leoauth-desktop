@@ -19,7 +19,7 @@ Unicode True
 ; ------------------------------------------------------------
 
 !define APP_NAME "LeoAuth"
-!define APP_VERSION "1.0.1"
+!define APP_VERSION "2.0.0"
 !define APP_PUBLISHER "LeoManage"
 !define APP_WEBSITE "https://leomanage.com"
 !define APP_DOCUMENTATION "https://docs.leomanage.com/leoauth"
