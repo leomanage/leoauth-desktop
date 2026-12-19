@@ -52,14 +52,15 @@ C:\Program Files\LeoManage\LeoAuth\
 
 In addition to its graphical interface, LeoAuth Desktop provides command-line functionality for managing authentication resources and application settings.
 
-|  Argument   |  Additional arguments |     options     |                            Description                            |
-|-------------|-----------------------|-----------------|-------------------------------------------------------------------|
-|  `--add`    | `--title`, `--secret` |  Title + Secret | Adds a new authentication resource.                               |
-| `--remove`  |      `--title`        | Resource Title  | Removes an existing authentication resource.                      |
-| `--list`    |         None          |      None       | Lists configured authentication resources.                        |
-| `--info`    |         None          |      None       | Displays application information.                                 |
-| `--timeout` |      Timeout value    |    0(off)-60    | Configures the application timeout in minutes.                    |
-| `--hello`   |   Configuration value |    on / off     | Configures Windows Hello integration (requires timeout to be on). |
+|  Argument   |         Additional arguments          |              options              |                            Description                              |
+|-------------|---------------------------------------|-----------------------------------|---------------------------------------------------------------------|
+|  `--add`    |   `--issuer`, `--name`, `--secret`    |        Issuer, Name, Secret       | Adds a new authentication resource.                                 |
+|             | `--digits`, `--algorithm`, `--period` | 6/8, SHA1/SHA256/SHA512, 15/30/60 | Additional, optional parameters to be used for totp type secret.    |
+| `--remove`  |              `--title`                |        Resource Full Title        | Removes an existing authentication resource. Name based on `--list` |
+| `--list`    |                 None                  |               None                | Lists configured authentication resources.                          |
+| `--info`    |                 None                  |               None                | Displays application information.                                   |
+| `--timeout` |              Timeout value            |             0(off)-60             | Configures the application timeout in minutes.                      |
+| `--hello`   |           Configuration value         |              on/off               | Configures Windows Hello integration (requires timeout to be on).   |
 
 Command-line operations return structured information indicating the operation's result.
 
