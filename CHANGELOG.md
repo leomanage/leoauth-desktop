@@ -1,5 +1,12 @@
 # Changelog
 
+# 2.0.0
+
+- Updated LeoAuth package to 1.4.0.
+- Added full support for totp parameters.
+- Added issuer and name conventions.
+
+
 ## 1.0.1
 
 - Cleaned up and re-organized the code.
